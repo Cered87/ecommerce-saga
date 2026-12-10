@@ -1,0 +1,86 @@
+asyncapi: 3.0.0
+info:
+  title: E-commerce Saga
+  version: 1.0.0
+  description: |
+    Contrato de mensajería entre los servicios. Todo mensaje usa el sobre
+    schemas/envelope.schema.json. La topología vive en infra/rabbitmq/definitions.json.
+
+    | Paso       | Comando            | Compensación        | Éxito                | Fallo                          | Compensado           |
+    |------------|--------------------|---------------------|----------------------|--------------------------------|----------------------|
+    | customer   | customer.validate  | customer.release    | customer.validated   | customer.rejected              | customer.released    |
+    | inventory  | inventory.reserve  | inventory.release   | inventory.reserved   | inventory.reservation_failed   | inventory.released   |
+    | payment    | payment.process    | payment.refund      | payment.completed    | payment.failed                 | payment.refunded     |
+    | shipping   | shipping.create    | shipping.cancel     | shipping.scheduled   | shipping.failed                | shipping.cancelled   |
+
+servers:
+  local:
+    host: localhost:5672
+    pathname: /ecommerce
+    protocol: amqp
+
+channels:
+  domainEvents:
+    address: domain.events
+    description: Exchange topic con eventos de negocio.
+    messages:
+      orderCreated: { $ref: '#/components/messages/OrderCreated' }
+      orderConfirmed: { $ref: '#/components/messages/OrderStatusChanged' }
+      orderCancelled: { $ref: '#/components/messages/OrderStatusChanged' }
+      stockChanged: { $ref: '#/components/messages/StockChanged' }
+      shippingScheduled: { $ref: '#/components/messages/ShippingScheduled' }
+  sagaCommands:
+    address: saga.commands
+    description: Exchange direct. Routing key = tipo de comando.
+    messages:
+      sagaCommand: { $ref: '#/components/messages/SagaCommand' }
+  sagaReplies:
+    address: saga.replies
+    description: Exchange direct. Routing key fija saga.reply.
+    messages:
+      sagaReply: { $ref: '#/components/messages/SagaReply' }
+
+operations:
+  publishOrderCreated: { action: send, channel: { $ref: '#/channels/domainEvents' }, messages: [{ $ref: '#/channels/domainEvents/messages/orderCreated' }] }
+  sendSagaCommand: { action: send, channel: { $ref: '#/channels/sagaCommands' } }
+  receiveSagaReply: { action: receive, channel: { $ref: '#/channels/sagaReplies' } }
+
+components:
+  messages:
+    OrderCreated:
+      contentType: application/json
+      payload: { $ref: './schemas/order-snapshot.schema.json' }
+    SagaCommand:
+      contentType: application/json
+      description: Los comandos llevan el OrderSnapshot completo.
+      payload: { $ref: './schemas/order-snapshot.schema.json' }
+    SagaReply:
+      contentType: application/json
+      payload: { $ref: './schemas/saga-reply.schema.json' }
+    OrderStatusChanged:
+      contentType: application/json
+      payload:
+        type: object
+        required: [order_id, customer_id, status]
+        properties:
+          order_id: { type: string }
+          customer_id: { type: string }
+          status: { enum: [confirmed, cancelled] }
+          reason: { type: [string, 'null'] }
+    StockChanged:
+      contentType: application/json
+      payload:
+        type: object
+        required: [sku, available]
+        properties:
+          sku: { type: string }
+          available: { type: integer }
+    ShippingScheduled:
+      contentType: application/json
+      payload:
+        type: object
+        required: [order_id, tracking_number]
+        properties:
+          order_id: { type: string }
+          tracking_number: { type: string }
+          carrier: { type: string }

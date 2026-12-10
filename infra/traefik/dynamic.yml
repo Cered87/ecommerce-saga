@@ -1,0 +1,16 @@
+# API Gateway: solo enruta. No tiene lógica de negocio.
+http:
+  routers:
+    orders:
+      rule: "PathPrefix(`/orders`)"
+      service: order
+    products:
+      rule: "PathPrefix(`/products`)"
+      service: catalog
+  services:
+    order:
+      loadBalancer:
+        servers: [{ url: "http://order:8000" }]
+    catalog:
+      loadBalancer:
+        servers: [{ url: "http://catalog:8000" }]

@@ -1,0 +1,14 @@
+# Builds
+target/
+dist/
+out/
+**/bin/Release/
+**/bin/Debug/
+obj/
+_build/
+deps/
+node_modules/
+vendor/
+__pycache__/
+*.pyc
+.venv/

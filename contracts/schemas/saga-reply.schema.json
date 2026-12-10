@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "saga-reply.schema.json",
+  "title": "SagaReply",
+  "description": "Payload de toda respuesta de un participante. Se publica en saga.replies con routing key saga.reply.",
+  "type": "object",
+  "required": ["order_id", "step", "outcome"],
+  "properties": {
+    "order_id": { "type": "string", "format": "uuid" },
+    "step": { "enum": ["customer", "inventory", "payment", "shipping"] },
+    "outcome": {
+      "enum": ["succeeded", "failed", "compensated"],
+      "description": "succeeded/failed responden al comando principal; compensated responde a la compensación."
+    },
+    "reason": { "type": ["string", "null"] },
+    "data": { "type": "object", "description": "Datos extra del paso, p. ej. payment_id o tracking_number" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+    "name": "ecommerce-saga/catalog",
+    "description": "Catalog Service: catálogo de productos con stock cacheado desde Inventory.",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo_pgsql": "*",
+        "php-amqplib/php-amqplib": "^3.7"
+    },
+    "autoload": {
+        "psr-4": { "Catalog\\": "src/" }
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "envelope.schema.json",
+  "title": "Envelope",
+  "description": "Sobre común de TODOS los mensajes, en cualquier lenguaje. Propiedades AMQP obligatorias: content_type=application/json, message_id=envelope.message_id, correlation_id=envelope.saga_id (si existe), type=envelope.type, delivery_mode=2.",
+  "type": "object",
+  "required": ["message_id", "type", "version", "occurred_at", "payload"],
+  "properties": {
+    "message_id": { "type": "string", "format": "uuid", "description": "Único por mensaje. Clave de idempotencia." },
+    "saga_id": { "type": ["string", "null"], "format": "uuid" },
+    "type": { "type": "string", "examples": ["order.created", "inventory.reserve", "payment.completed"] },
+    "version": { "type": "integer", "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time", "description": "ISO-8601 en UTC" },
+    "source": { "type": "string", "description": "Servicio emisor" },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

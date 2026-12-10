@@ -1,0 +1,162 @@
+# E-commerce con Saga orquestada sobre RabbitMQ.
+# Levantar todo:            docker compose up --build
+# Solo la infraestructura:  docker compose up rabbitmq1 rabbitmq2 rabbitmq3 postgres
+
+x-rabbit: &rabbit
+  image: rabbitmq:4.1-management
+  environment:
+    RABBITMQ_ERLANG_COOKIE: ecommerce-saga-cookie
+  volumes:
+    - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    - ./infra/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+    interval: 10s
+    timeout: 10s
+    retries: 12
+
+x-service-env: &service-env
+  AMQP_URL: amqp://saga:saga@rabbitmq1:5672/ecommerce
+  PGHOST: postgres
+  PGUSER: saga
+  PGPASSWORD: saga
+
+x-depends: &depends
+  rabbitmq1: { condition: service_healthy }
+  postgres: { condition: service_healthy }
+
+# Si un servicio pierde la conexión con RabbitMQ termina, y Docker lo reinicia.
+x-app: &app
+  restart: unless-stopped
+
+services:
+  # ---------- Infraestructura ----------
+  rabbitmq1:
+    <<: *rabbit
+    hostname: rabbitmq1
+    ports: ["5672:5672", "15672:15672"]
+  rabbitmq2:
+    <<: *rabbit
+    hostname: rabbitmq2
+  rabbitmq3:
+    <<: *rabbit
+    hostname: rabbitmq3
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: saga
+      POSTGRES_PASSWORD: saga
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "saga"]
+      interval: 5s
+      retries: 20
+
+  gateway:
+    image: traefik:v3.4
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.filename=/etc/traefik/dynamic.yml
+    volumes:
+      - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+    ports: ["8000:80"]
+    depends_on: [order, catalog]
+
+  # ---------- Saga ----------
+  orchestrator:          # Java · Spring Boot
+    <<: *app
+    build: ./services/orchestrator-java
+    environment:
+      <<: *service-env
+      PGDATABASE: orchestrator
+    ports: ["8080:8080"]          # GET /sagas/{id} para depurar
+    depends_on: *depends
+
+  order:                 # Python · FastAPI
+    <<: *app
+    build: ./services/order-python
+    environment:
+      <<: *service-env
+      PGDATABASE: orders
+    depends_on: *depends
+
+  customer:              # Rust
+    <<: *app
+    build: ./services/customer-rust
+    environment:
+      <<: *service-env
+      PGDATABASE: customers
+    depends_on: *depends
+
+  inventory:             # Go
+    <<: *app
+    build: ./services/inventory-go
+    environment:
+      <<: *service-env
+      PGDATABASE: inventory
+    depends_on: *depends
+    deploy: { replicas: 2 }
+
+  payment:               # C# · .NET 8
+    <<: *app
+    build: ./services/payment-csharp
+    environment:
+      <<: *service-env
+      PGDATABASE: payments
+    depends_on: *depends
+
+  shipping:              # Node.js · TypeScript
+    <<: *app
+    build: ./services/shipping-node
+    environment:
+      <<: *service-env
+      PGDATABASE: shipping
+    depends_on: *depends
+
+  # ---------- Soporte ----------
+  catalog:               # PHP
+    <<: *app
+    build: ./services/catalog-php
+    environment:
+      <<: *service-env
+      PGDATABASE: catalog
+    depends_on: *depends
+
+  catalog-consumer:      # PHP · mismo código, proceso que escucha inventory.stock_changed
+    <<: *app
+    build: ./services/catalog-php
+    command: ["php", "bin/consumer.php"]
+    environment:
+      <<: *service-env
+      PGDATABASE: catalog
+    depends_on: *depends
+
+  notification:          # Elixir
+    <<: *app
+    build: ./services/notification-elixir
+    environment:
+      <<: *service-env
+      PGDATABASE: notifications
+    depends_on: *depends
+
+  audit:                 # Python
+    <<: *app
+    build: ./services/audit-python
+    environment:
+      <<: *service-env
+      PGDATABASE: audit
+    depends_on: *depends
+
+  # ---------- Observabilidad ----------
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+  grafana:
+    image: grafana/grafana:12.0.0
+    ports: ["3000:3000"]
