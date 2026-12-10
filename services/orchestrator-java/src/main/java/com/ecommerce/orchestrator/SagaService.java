@@ -59,7 +59,7 @@ public class SagaService {
                 sagaId, orderId, mapper.writeValueAsString(snapshot));
         if (inserted == 0) return;
 
-        trace(sagaId, "saga iniciada para el pedido " + orderId);
+        trace(sagaId, "saga.started", "saga iniciada para el pedido " + orderId, null, null);
         sendStepCommand(sagaId, 0, snapshot);
     }
 
@@ -78,7 +78,8 @@ public class SagaService {
             log.warn("reply for unknown saga {}", sagaId);
             return;
         }
-        trace(sagaId, envelope.get("type").asText() + (reason != null ? " (" + reason + ")" : ""));
+        String replyType = envelope.get("type").asText();
+        trace(sagaId, replyType, replyType + (reason != null ? " (" + reason + ")" : ""), reason, reply.get("data"));
 
         boolean isCurrent = step == saga.currentStep();
         switch (saga.status() + ":" + outcome) {
@@ -87,7 +88,7 @@ public class SagaService {
                 if (step == STEPS.size() - 1) {
                     update(saga, "COMPLETED", step, null, 0);
                     outbox.command("order.confirm", sagaId, Map.of("order_id", saga.orderId().toString()));
-                    trace(sagaId, "saga completada");
+                    trace(sagaId, "saga.completed", "saga completada", null, null);
                 } else {
                     update(saga, "RUNNING", step + 1, null, 0);
                     sendStepCommand(sagaId, step + 1, saga.snapshot());
@@ -124,15 +125,15 @@ public class SagaService {
             if (saga.status().equals("RUNNING")) {
                 // No sabemos si el paso se ejecutó: se compensa también ese paso.
                 // Los participantes responden "compensated" aunque no tengan nada que deshacer.
-                trace(sagaId, "timeout esperando " + stepName);
+                trace(sagaId, "saga.timeout", "timeout esperando " + stepName, null, Map.of("step", stepName));
                 compensateFrom(saga, saga.currentStep(), "timeout en el paso " + stepName);
             } else if (saga.attempts() + 1 >= MAX_COMPENSATION_ATTEMPTS) {
                 update(saga, "STUCK", saga.currentStep(), null, saga.attempts() + 1);
-                trace(sagaId, "compensación de " + stepName + " sin respuesta: requiere intervención manual");
+                trace(sagaId, "saga.stuck", "compensación de " + stepName + " sin respuesta: requiere intervención manual", null, Map.of("step", stepName));
                 log.error("saga {} STUCK compensating {}", sagaId, stepName);
             } else {
                 update(saga, "COMPENSATING", saga.currentStep(), null, saga.attempts() + 1);
-                trace(sagaId, "reintento de compensación de " + stepName);
+                trace(sagaId, "saga.compensation_retry", "reintento de compensación de " + stepName, null, Map.of("step", stepName));
                 outbox.command(STEPS.get(saga.currentStep()).compensation(), sagaId, saga.snapshot());
             }
         }
@@ -147,8 +148,46 @@ public class SagaService {
         if (rows.isEmpty()) return null;
         Map<String, Object> out = new LinkedHashMap<>(rows.get(0));
         out.put("current_step", STEPS.get((Integer) out.get("current_step")).name());
-        out.put("log", jdbc.queryForList(
-                "SELECT created_at, entry FROM saga_log WHERE saga_id = ? ORDER BY id", sagaId));
+        List<Map<String, Object>> entries = jdbc.queryForList(
+                "SELECT created_at, type, entry, reason, data::text AS data FROM saga_log WHERE saga_id = ? ORDER BY id",
+                sagaId);
+        for (Map<String, Object> e : entries) {
+            Object data = e.get("data");
+            try {
+                e.put("data", data == null ? null : mapper.readTree((String) data));
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        }
+        out.put("log", entries);
+        return out;
+    }
+
+    /** Lista para el monitor: las más recientes primero, con conteos por estado. */
+    public Map<String, Object> list(String status, String query, int limit) {
+        String q = query == null || query.isBlank() ? null : "%" + query.trim() + "%";
+        List<Map<String, Object>> items = jdbc.queryForList("""
+                SELECT saga_id, order_id, status, current_step, failure_reason,
+                       snapshot->>'customer_id' AS customer_id,
+                       (snapshot->>'total_cents')::bigint AS total_cents,
+                       snapshot->>'currency' AS currency,
+                       created_at, updated_at
+                FROM saga_instances
+                WHERE (?::text IS NULL OR status = ?)
+                  AND (?::text IS NULL OR saga_id::text ILIKE ? OR snapshot->>'customer_id' ILIKE ?)
+                ORDER BY created_at DESC
+                LIMIT ?""",
+                status, status, q, q, q, Math.max(1, Math.min(limit, 200)));
+        for (Map<String, Object> item : items) {
+            item.put("current_step", STEPS.get((Integer) item.get("current_step")).name());
+        }
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (String s : List.of("RUNNING", "COMPENSATING", "STUCK", "COMPLETED", "CANCELLED")) counts.put(s, 0L);
+        jdbc.queryForList("SELECT status, count(*) AS n FROM saga_instances GROUP BY status")
+                .forEach(r -> counts.put((String) r.get("status"), r.get("n")));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("counts", counts);
+        out.put("items", items);
         return out;
     }
 
@@ -162,7 +201,7 @@ public class SagaService {
             payload.put("order_id", saga.orderId().toString());
             payload.put("reason", finalReason);
             outbox.command("order.cancel", saga.sagaId(), payload);
-            trace(saga.sagaId(), "saga cancelada");
+            trace(saga.sagaId(), "saga.cancelled", "saga cancelada", null, null);
             return;
         }
         update(saga, "COMPENSATING", step, reason, 0);
@@ -208,8 +247,21 @@ public class SagaService {
         return inserted == 0;
     }
 
-    private void trace(UUID sagaId, String entry) {
+    /**
+     * Historial de la Saga. {@code type} es el tipo de mensaje (customer.validated…) o un evento del
+     * orquestador (saga.started, saga.timeout…); {@code data} guarda datos del paso, p. ej. el tracking.
+     */
+    private void trace(UUID sagaId, String type, String entry, String reason, Object data) {
         log.info("saga {}: {}", sagaId, entry);
-        jdbc.update("INSERT INTO saga_log (saga_id, entry) VALUES (?, ?)", sagaId, entry);
+        String json = null;
+        if (data != null && !(data instanceof JsonNode node && (node.isNull() || node.isEmpty()))) {
+            try {
+                json = mapper.writeValueAsString(data);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        jdbc.update("INSERT INTO saga_log (saga_id, type, entry, reason, data) VALUES (?, ?, ?, ?, ?::jsonb)",
+                sagaId, type, entry, reason, json);
     }
 }

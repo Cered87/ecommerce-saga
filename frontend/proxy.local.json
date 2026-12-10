@@ -1,0 +1,11 @@
+{
+  "/orders": { "target": "http://localhost:8001", "secure": false },
+  "/products": { "target": "http://localhost:8002", "secure": false },
+  "/sagas": { "target": "http://localhost:8080", "secure": false },
+  "/rabbitmq": {
+    "target": "http://localhost:15672",
+    "secure": false,
+    "pathRewrite": { "^/rabbitmq": "" },
+    "headers": { "Authorization": "Basic c2FnYTpzYWdh" }
+  }
+}

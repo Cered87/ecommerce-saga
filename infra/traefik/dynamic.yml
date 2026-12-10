@@ -1,4 +1,5 @@
 # API Gateway: solo enruta. No tiene lógica de negocio.
+# El frontend y las APIs comparten origen (http://localhost:8000), así no hace falta CORS.
 http:
   routers:
     orders:
@@ -7,6 +8,29 @@ http:
     products:
       rule: "PathPrefix(`/products`)"
       service: catalog
+    sagas:
+      rule: "PathPrefix(`/sagas`)"
+      service: orchestrator
+    # Solo para el monitor de operación en desarrollo: API de RabbitMQ Management.
+    # En producción va detrás de autenticación propia, nunca con la credencial fija.
+    rabbitmq:
+      rule: "PathPrefix(`/rabbitmq/api/queues`)"
+      service: rabbitmq
+      middlewares: [rabbitmq-strip, rabbitmq-auth]
+    frontend:
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      service: frontend
+
+  middlewares:
+    rabbitmq-strip:
+      stripPrefix:
+        prefixes: ["/rabbitmq"]
+    rabbitmq-auth:
+      headers:
+        customRequestHeaders:
+          Authorization: "Basic c2FnYTpzYWdh"   # saga:saga (solo desarrollo)
+
   services:
     order:
       loadBalancer:
@@ -14,3 +38,12 @@ http:
     catalog:
       loadBalancer:
         servers: [{ url: "http://catalog:8000" }]
+    orchestrator:
+      loadBalancer:
+        servers: [{ url: "http://orchestrator:8080" }]
+    rabbitmq:
+      loadBalancer:
+        servers: [{ url: "http://rabbitmq1:15672" }]
+    frontend:
+      loadBalancer:
+        servers: [{ url: "http://frontend:80" }]

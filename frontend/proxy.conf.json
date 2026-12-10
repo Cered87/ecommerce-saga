@@ -1,0 +1,6 @@
+{
+  "/orders": { "target": "http://localhost:8000", "secure": false },
+  "/products": { "target": "http://localhost:8000", "secure": false },
+  "/sagas": { "target": "http://localhost:8000", "secure": false },
+  "/rabbitmq": { "target": "http://localhost:8000", "secure": false }
+}

@@ -15,7 +15,8 @@ Sistema distribuido de pedidos con el patrón **Saga orquestada**. Cada servicio
 | Catalog | PHP | php-amqplib | API de productos con copia del stock | `catalog.events` |
 | Notification | Elixir · Broadway | broadway_rabbitmq | Avisa al cliente | `notification.events` |
 | Audit | Python | pika | Guarda todos los mensajes (event store) | `audit.events` |
-| API Gateway | Traefik | — | `/orders` → Order, `/products` → Catalog | — |
+| Frontend | Angular 22 · nginx | — | Tienda y monitor de operación | — |
+| API Gateway | Traefik | — | `/orders` → Order, `/products` → Catalog, `/sagas` → Orchestrator, `/` → Frontend | — |
 
 ## Cómo levantarlo
 
@@ -25,7 +26,9 @@ docker compose up --build
 
 | Qué | Dónde |
 |---|---|
-| API (gateway) | http://localhost:8000 |
+| Tienda | http://localhost:8000 |
+| Monitor de sagas y colas | http://localhost:8000/admin |
+| API (gateway) | http://localhost:8000/orders, `/products`, `/sagas` |
 | Orquestador (depuración) | http://localhost:8080/sagas/{order_id} |
 | RabbitMQ Management | http://localhost:15672 (usuario `saga` / `saga`, vhost `ecommerce`) |
 | Prometheus / Grafana | http://localhost:9090 · http://localhost:3000 |
@@ -42,7 +45,29 @@ curl -X POST localhost:8000/orders -H 'content-type: application/json' -d '{
 }'
 curl localhost:8000/orders/<order_id>       # pending → confirmed | cancelled
 curl localhost:8080/sagas/<order_id>        # paso a paso de la Saga
+curl 'localhost:8000/sagas?status=STUCK'    # listado con conteos por estado
 ```
+
+## Frontend
+
+`frontend/` es una aplicación Angular 22 (componentes standalone, signals, sin zone.js) con dos partes:
+
+- **Tienda** (`/`): catálogo con stock en vivo, carrito, checkout y seguimiento del pedido. El seguimiento consulta el pedido y su saga cada segundo y explica cada paso en lenguaje de cliente, incluidas las compensaciones (stock liberado, pago reembolsado). El checkout trae un **modo demostración** para elegir el cliente y el resultado del pago (aprobado, rechazado, fondos insuficientes, sin respuesta) y un país sin cobertura (Brasil), así se pueden provocar los distintos caminos de la Saga.
+- **Operación** (`/admin`): monitor de sagas con filtros, conteos por estado, el detalle de cada saga (pasos, compensaciones e historial) y el estado de las colas de RabbitMQ, incluida `saga.dead-letters`.
+
+El frontend no guarda nada en el servidor fuera de la API: el carrito, el cliente elegido y la lista de "Mis pedidos" viven en `localStorage`.
+
+Desarrollo:
+
+```bash
+cd frontend
+npm install
+npx ng serve                                   # usa el gateway en :8000 (proxy.conf.json)
+npx ng serve --proxy-config proxy.local.json   # servicios corriendo fuera de Docker (8001, 8002, 8080, 15672)
+npx ng test                                    # vitest
+```
+
+> El gateway expone `/rabbitmq/api/queues` con las credenciales de desarrollo para que el monitor lea las colas. No lo uses así en producción.
 
 ## Prueba de punta a punta
 
@@ -104,6 +129,7 @@ Son las que permiten que servicios en 8 lenguajes se entiendan:
 contracts/            asyncapi.yaml + JSON Schemas de los mensajes
 infra/                rabbitmq (config, definitions), postgres, traefik, prometheus
 services/<servicio>-<lenguaje>/
+frontend/             Angular (tienda + monitor de operación)
 scripts/e2e.sh        prueba de punta a punta
 docker-compose.yml
 ```
@@ -111,5 +137,6 @@ docker-compose.yml
 ## Estado
 
 - **Verificado:** infraestructura (clúster de 3 nodos, colas, DLX), Order, Orchestrator, Customer, Inventory, Payment, Shipping, Audit y Catalog. Cada uno se compiló y se ejecutó contra RabbitMQ y Postgres reales, y los 6 escenarios de `scripts/e2e.sh` pasan.
-- **Sin verificar:** Notification (Elixir), porque no se pudo compilar en el entorno donde se escribió. Los Dockerfiles tampoco se probaron con `docker compose build`: los servicios se ejecutaron directamente en el host.
-- **Pendiente:** la parte visual (frontend), los dashboards de Grafana y las trazas con OpenTelemetry.
+- **Verificado (frontend):** compila en modo producción, pasan los tests unitarios y se recorrieron con Playwright contra el backend real los casos confirmado, tarjeta rechazada y sin cobertura, además del monitor. La imagen Docker del frontend se construyó y sirvió la aplicación.
+- **Sin verificar:** Notification (Elixir), porque no se pudo compilar en el entorno donde se escribió. Los Dockerfiles de los servicios de backend tampoco se probaron con `docker compose build`: se ejecutaron directamente en el host.
+- **Pendiente:** los dashboards de Grafana y las trazas con OpenTelemetry.

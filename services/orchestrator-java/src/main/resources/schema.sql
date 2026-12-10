@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS saga_log (
     entry      text        NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Campos estructurados para el frontend (seguimiento del pedido y monitor).
+ALTER TABLE saga_log ADD COLUMN IF NOT EXISTS type   text;
+ALTER TABLE saga_log ADD COLUMN IF NOT EXISTS reason text;
+ALTER TABLE saga_log ADD COLUMN IF NOT EXISTS data   jsonb;
 
 CREATE TABLE IF NOT EXISTS outbox (
     id           bigserial PRIMARY KEY,

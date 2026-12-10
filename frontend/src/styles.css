@@ -1,0 +1,81 @@
+/* Nodo · estilos globales. Mismos tokens que el diseño preliminar. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #0f1720;
+  --muted: #5b6472;
+  --line: #e3e6eb;
+  --field: #c9ced6;
+  --accent: #2f4bff;
+  --accent-ink: #1e34c9;
+  --accent-soft: #eef1ff;
+  --ok: #0f6b3c;
+  --ok-soft: #e7f5ee;
+  --ok-strong: #0f7b45;
+  --bad: #9f1d14;
+  --bad-soft: #fdedec;
+  --bad-strong: #b42318;
+  --warn: #8a4b00;
+  --warn-soft: #fff1dc;
+  --radius: 16px;
+  --display: 'Space Grotesk', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+a:hover { color: var(--accent-ink); }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -0.02em; margin: 0; }
+h1 { font-size: clamp(30px, 4vw, 44px); line-height: 1.05; font-weight: 700; }
+h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-weight: 500; }
+.nowrap { white-space: nowrap; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid transparent;
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-ink); color: #fff; }
+.btn-dark { background: var(--ink); color: #fff; }
+.btn-dark:hover { background: #26303d; color: #fff; }
+.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--field); }
+.btn-ghost:hover { background: var(--bg); color: var(--ink); }
+.btn[disabled], .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
+.btn-lg { min-height: 52px; font-size: 16px; border-radius: 12px; }
+
+.chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.chip-ok { background: var(--ok-soft); color: var(--ok); }
+.chip-bad { background: var(--bad-soft); color: var(--bad); }
+.chip-warn { background: var(--warn-soft); color: var(--warn); }
+.chip-info { background: var(--accent-soft); color: var(--accent-ink); }
+.chip-muted { background: #eef0f3; color: #4a5260; }
+
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
+.field input, .field select {
+  min-height: 46px; padding: 0 12px; border: 1px solid var(--field); border-radius: 10px;
+  font: inherit; font-size: 16px; font-weight: 400; background: var(--surface); color: var(--ink);
+}
+.field .error { color: var(--bad); font-size: 13px; font-weight: 500; }
+.field input.ng-invalid.ng-touched { border-color: var(--bad-strong); }
+
+.alert { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; font-size: 14px; }
+.alert-info { background: var(--accent-soft); color: #24324f; }
+.alert-bad { background: var(--bad-soft); color: var(--bad); }
+
+.skeleton { background: linear-gradient(90deg, #eceef2, #f5f6f8, #eceef2); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 10px; }
+@keyframes sk { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }

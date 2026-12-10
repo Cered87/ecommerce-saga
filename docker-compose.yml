@@ -64,7 +64,7 @@ services:
     volumes:
       - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
     ports: ["8000:80"]
-    depends_on: [order, catalog]
+    depends_on: [order, catalog, orchestrator, frontend]
 
   # ---------- Saga ----------
   orchestrator:          # Java · Spring Boot
@@ -150,6 +150,11 @@ services:
       <<: *service-env
       PGDATABASE: audit
     depends_on: *depends
+
+  # ---------- Frontend ----------
+  frontend:              # Angular · servido por nginx, detrás del gateway en http://localhost:8000
+    <<: *app
+    build: ./frontend
 
   # ---------- Observabilidad ----------
   prometheus:
